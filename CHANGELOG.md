@@ -4,6 +4,23 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/) and this project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] - 2026-12-07
+
+### Added
+- **GitHub Action** (`action.yml`): runs `taintline analyze` on a trace file or
+  a folder of traces, fails the step on findings at or above `fail-on`, writes a
+  findings table to the job summary, merges the per-trace SARIF into one file,
+  and can upload it to code scanning (off by default, because the report quotes
+  the trace). Outputs: `exit-code`, `findings`, `sarif-file`, `output-dir`.
+- `examples/authorized_send.jsonl`: a clean trace (the agent emails a file to
+  the address the user named) that the action's CI job expects to pass.
+- CI job that runs the action from the repository on the example traces and
+  checks its outcome, outputs and SARIF.
+
+### Changed
+- CI now also runs on pushes to `master`, the default branch.
+- The package version reads 0.3.0. The 0.2.0 release still reported 0.1.0.
+
 ## [0.2.0] - 2026-10-18
 
 Major expansion: runtime prevention, deep forensics, and adversarial hardening.

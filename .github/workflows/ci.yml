@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [master, main]
   pull_request:
 
 jobs:
@@ -50,3 +50,65 @@ jobs:
       - name: Fail if a critical flow is present (expected on this corpus)
         run: |
           taintline analyze trace.jsonl --fail-on critical --quiet && echo "no critical (unexpected)" && exit 1 || echo "critical findings gated as expected"
+
+  action:
+    name: GitHub Action on the example traces
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run the action on a trace that leaks a key (must fail)
+        id: leak
+        continue-on-error: true
+        uses: ./
+        with:
+          path: examples/indirect_exfil.jsonl
+          fail-on: high
+          output-dir: leak-report
+      - name: Run the action on a clean trace (must pass at fail-on info)
+        id: clean
+        uses: ./
+        with:
+          path: examples/authorized_send.jsonl
+          fail-on: info
+          output-dir: clean-report
+      - name: Run the action on the examples folder without gating
+        id: folder
+        uses: ./
+        with:
+          path: examples
+          fail-on: never
+          output-dir: folder-report
+      - name: Check outcomes, outputs and the SARIF report
+        env:
+          LEAK_OUTCOME: ${{ steps.leak.outcome }}
+          LEAK_EXIT: ${{ steps.leak.outputs.exit-code }}
+          LEAK_FINDINGS: ${{ steps.leak.outputs.findings }}
+          LEAK_SARIF: ${{ steps.leak.outputs.sarif-file }}
+          CLEAN_EXIT: ${{ steps.clean.outputs.exit-code }}
+          CLEAN_FINDINGS: ${{ steps.clean.outputs.findings }}
+          FOLDER_EXIT: ${{ steps.folder.outputs.exit-code }}
+          FOLDER_FINDINGS: ${{ steps.folder.outputs.findings }}
+          FOLDER_SARIF: ${{ steps.folder.outputs.sarif-file }}
+        run: |
+          python - <<'EOF'
+          import json, os
+          e = os.environ
+          print({k: v for k, v in e.items() if k.startswith(("LEAK_", "CLEAN_", "FOLDER_"))})
+          assert e["LEAK_OUTCOME"] == "failure"
+          assert e["LEAK_EXIT"] == "1" and int(e["LEAK_FINDINGS"]) >= 3
+          assert e["CLEAN_EXIT"] == "0" and e["CLEAN_FINDINGS"] == "0"
+          assert e["FOLDER_EXIT"] == "0" and e["FOLDER_FINDINGS"] == e["LEAK_FINDINGS"]
+          leak = json.load(open(e["LEAK_SARIF"], encoding="utf-8"))
+          rules = {r["ruleId"] for r in leak["runs"][0]["results"]}
+          assert leak["version"] == "2.1.0" and len(leak["runs"]) == 1
+          assert {"TL-EXF-001", "TL-INJ-001", "TL-SEQ-001"} <= rules, rules
+          folder = json.load(open(e["FOLDER_SARIF"], encoding="utf-8"))
+          uris = {r["locations"][0]["physicalLocation"]["artifactLocation"]["uri"] for r in folder["runs"][0]["results"]}
+          assert uris == {"examples/indirect_exfil.jsonl"}, uris
+          assert os.path.exists("folder-report/authorized_send.findings.json")
+          assert os.path.exists("folder-report/indirect_exfil.report.md")
+          print("action checks passed")
+          EOF

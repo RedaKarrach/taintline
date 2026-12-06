@@ -52,6 +52,62 @@ call before anything leaves.
 
 Everything except the guard is read-only.
 
+## Check agent traces in CI
+
+If your tests or evals run an agent and log what it does, that log shows
+whether a web page, email or tool result talked it into something. A change to
+a prompt, a tool or a model can open a path from untrusted text to a send call
+that nobody reviews. The taintline action reads those traces on every push and
+pull request and fails the job when one shows it. It runs on the runner, needs
+no account or API key, and does not send the traces anywhere unless you turn on
+`upload`.
+
+```yaml
+# .github/workflows/taintline.yml
+name: taintline
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  traces:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # ... the step that runs your agent and writes traces/*.jsonl ...
+      - uses: RedaKarrach/taintline@v0.3.0
+        with:
+          path: traces/
+          fail-on: high
+```
+
+It flags untrusted content that reaches an outbound call, credentials or PII
+leaving (also in small pieces or encoded), poisoned MCP tool descriptions,
+memory poisoning across sessions, privilege escalation, mass deletes and
+markdown-image beacons. The job summary lists each finding with its rule,
+trace and session; the full reports for each trace are in `output-dir`.
+
+| Input | Default | What it does |
+|---|---|---|
+| `path` | (required) | A trace file, or a folder searched recursively for `*.jsonl` and `*.ndjson` (`*.json` when `format` is `openai` or `otel`). |
+| `format` | `auto` | `auto`, `jsonl`, `openai` or `otel`. `auto` picks by file extension. |
+| `fail-on` | `high` | Fail the step at or above this severity (`critical`, `high`, `medium`, `low`, `info`, `never`). |
+| `min-severity` | `info` | Leave findings below this severity out of the reports. |
+| `rules` | | Extra rule files or folders, one per line, on top of the built-in pack. |
+| `tool-config` | | YAML that overrides which tools count as sources, sinks and sensitive reads. |
+| `output-dir` | `taintline-report` | Where the Markdown, JSON, SARIF, CSV, HTML, IOC and STIX reports go. |
+| `upload` | `false` | Upload the SARIF to code scanning (needs `security-events: write`). |
+| `python-version` | `3.12` | Python used to run taintline. |
+
+Outputs: `exit-code` (0 clean, 1 findings at or above `fail-on`, 2 the
+analysis could not run), `findings` (the count across all traces),
+`sarif-file` (one SARIF file for all traces) and `output-dir`.
+
+The reports quote the trace, including any secret that leaked, which is why
+`upload` is off by default. Turn it on, or keep `output-dir` as an artifact,
+only if the people who can see it may see those values.
+
 ## The part most tools skip
 
 A lot of AI-security tooling reads the incoming message and guesses whether it

@@ -1,0 +1,235 @@
+name: taintline AI agent trace audit
+description: >-
+  Fail CI when an AI agent trace shows prompt injection steering a tool call or a secret leaving. Reads logs only.
+author: Reda Karrach
+branding:
+  icon: git-commit
+  color: blue
+
+inputs:
+  path:
+    description: >-
+      A trace file, or a folder searched recursively for traces (*.jsonl and *.ndjson; *.json when format is
+      openai or otel).
+    required: true
+  format:
+    description: Trace format (auto, jsonl, openai, otel). auto picks by file extension.
+    required: false
+    default: auto
+  fail-on:
+    description: Fail the step if a finding is at or above this severity (critical, high, medium, low, info, never).
+    required: false
+    default: high
+  min-severity:
+    description: Leave findings below this severity out of the reports (info, low, medium, high, critical).
+    required: false
+    default: info
+  rules:
+    description: Extra rule files or folders, one per line, loaded on top of the built-in rule pack.
+    required: false
+    default: ""
+  tool-config:
+    description: YAML file overriding which tools count as sources, sinks and sensitive reads.
+    required: false
+    default: ""
+  output-dir:
+    description: Where to write the reports (Markdown, JSON, SARIF, CSV, HTML, IOCs, STIX) for each trace.
+    required: false
+    default: taintline-report
+  upload:
+    description: >-
+      Upload the SARIF report to code scanning (needs `security-events: write`). The report quotes the
+      trace, including any secret that leaked.
+    required: false
+    default: "false"
+  python-version:
+    description: Python used to run taintline.
+    required: false
+    default: "3.12"
+
+outputs:
+  exit-code:
+    description: "0 clean, 1 findings at or above fail-on, 2 the analysis could not run."
+    value: ${{ steps.analyze.outputs.exit-code }}
+  findings:
+    description: Number of findings at or above min-severity, across all traces.
+    value: ${{ steps.analyze.outputs.findings }}
+  sarif-file:
+    description: Path of one SARIF file holding the results of every trace.
+    value: ${{ steps.analyze.outputs.sarif-file }}
+  output-dir:
+    description: Folder with the per-trace reports.
+    value: ${{ inputs.output-dir }}
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install taintline from this action's ref
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+      run: python -m pip install --disable-pip-version-check --quiet "$ACTION_PATH"
+
+    - name: Analyze agent traces
+      id: analyze
+      shell: bash
+      env:
+        TRACE_PATH: ${{ inputs.path }}
+        TRACE_FORMAT: ${{ inputs.format }}
+        FAIL_ON: ${{ inputs.fail-on }}
+        MIN_SEVERITY: ${{ inputs.min-severity }}
+        RULES: ${{ inputs.rules }}
+        TOOL_CONFIG: ${{ inputs.tool-config }}
+        OUTPUT_DIR: ${{ inputs.output-dir }}
+      run: |
+        set +e
+        mkdir -p "$OUTPUT_DIR"
+        runs="$OUTPUT_DIR/.taintline-runs.tsv"
+        : > "$runs"
+
+        traces=()
+        if [ -f "$TRACE_PATH" ]; then
+          traces=("${TRACE_PATH#./}")
+        elif [ -d "$TRACE_PATH" ]; then
+          case "$TRACE_FORMAT" in
+            openai|otel) find_args=(-name '*.json') ;;
+            *) find_args=(-name '*.jsonl' -o -name '*.ndjson') ;;
+          esac
+          while IFS= read -r -d '' f; do
+            traces+=("${f#./}")
+          done < <(find "$TRACE_PATH" -type f \( "${find_args[@]}" \) -not -path "$OUTPUT_DIR/*" -not -path "./$OUTPUT_DIR/*" -print0 | sort -z)
+        else
+          echo "::error::taintline: '$TRACE_PATH' is not a file or folder."
+        fi
+        if [ "${#traces[@]}" -eq 0 ] && [ -e "$TRACE_PATH" ]; then
+          echo "::error::taintline: no trace files found under '$TRACE_PATH'."
+        fi
+
+        extra=()
+        while IFS= read -r rule; do
+          rule="${rule#"${rule%%[![:space:]]*}"}"
+          rule="${rule%"${rule##*[![:space:]]}"}"
+          if [ -n "$rule" ]; then extra+=(--rules "$rule"); fi
+        done <<< "$RULES"
+        if [ -n "$TOOL_CONFIG" ]; then extra+=(--tool-config "$TOOL_CONFIG"); fi
+
+        root="${TRACE_PATH%/}"
+        root="${root#./}"
+        for trace in "${traces[@]}"; do
+          if [ -f "$TRACE_PATH" ]; then rel="$(basename "$trace")"; else rel="${trace#"$root"/}"; fi
+          out="$OUTPUT_DIR/$(dirname "$rel")"
+          base="$(basename "$trace")"
+          base="${base%.*}"
+          echo "::group::taintline analyze $trace"
+          taintline analyze "$trace" --format "$TRACE_FORMAT" --min-severity "$MIN_SEVERITY" \
+            --fail-on "$FAIL_ON" --out "$out" "${extra[@]}" 2> "$OUTPUT_DIR/.stderr"
+          code=$?
+          cat "$OUTPUT_DIR/.stderr" >&2
+          echo "::endgroup::"
+          if [ "$code" -eq 0 ]; then
+            status=clean
+          elif [ "$code" -eq 2 ] && grep -q "CI gate: findings at or above" "$OUTPUT_DIR/.stderr"; then
+            status=gate
+          else
+            status=error
+            echo "::error file=$trace::taintline could not analyze this trace (exit code $code)."
+          fi
+          printf '%s\t%s\t%s\t%s\n' "$trace" "$out" "$base" "$status" >> "$runs"
+        done
+        rm -f "$OUTPUT_DIR/.stderr"
+
+        python - <<'EOF'
+        import json
+        import os
+
+        out_dir = os.environ["OUTPUT_DIR"]
+        fail_on = os.environ["FAIL_ON"]
+        levels = ["critical", "high", "medium", "low", "info"]
+        rows, findings, rules, results = [], [], {}, []
+        version = ""
+        with open(os.path.join(out_dir, ".taintline-runs.tsv"), encoding="utf-8") as fh:
+            runs = [line.rstrip("\n").split("\t") for line in fh if line.strip()]
+        for trace, out, base, status in runs:
+            counts = dict.fromkeys(levels, 0)
+            fpath = os.path.join(out, base + ".findings.json")
+            spath = os.path.join(out, base + ".sarif")
+            if status != "error" and os.path.exists(fpath):
+                with open(fpath, encoding="utf-8") as fh:
+                    doc = json.load(fh)
+                counts.update(doc["summary"]["by_severity"])
+                findings += [dict(f, trace=trace) for f in doc["findings"]]
+            if status != "error" and os.path.exists(spath):
+                with open(spath, encoding="utf-8") as fh:
+                    run = json.load(fh)["runs"][0]
+                for rule in run["tool"]["driver"]["rules"]:
+                    rules.setdefault(rule["id"], rule)
+                results += run["results"]
+                version = run["tool"]["driver"].get("version", version)
+            result = {"clean": "passed", "gate": f"findings at or above {fail_on}", "error": "could not run"}[status]
+            rows.append((trace, counts, result))
+
+        statuses = {r[3] for r in runs}
+        exit_code = 2 if (not runs or "error" in statuses) else 1 if "gate" in statuses else 0
+
+        sarif_file = ""
+        if any(r[3] != "error" for r in runs):
+            sarif_file = os.path.join(out_dir, "taintline-results.sarif")
+            drv = {"name": "taintline", "version": version, "rules": list(rules.values())}
+            sarif = {
+                "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+                "version": "2.1.0",
+                "runs": [{"tool": {"driver": drv}, "results": results}],
+            }
+            with open(sarif_file, "w", encoding="utf-8") as fh:
+                json.dump(sarif, fh, indent=2, ensure_ascii=False)
+
+        md = ["## taintline", ""]
+        if not runs:
+            md.append("No trace was analyzed.")
+        else:
+            md += ["| Trace | Critical | High | Medium | Low | Info | Result |", "|---|---:|---:|---:|---:|---:|---|"]
+            for trace, counts, result in rows:
+                md.append(f"| `{trace}` | " + " | ".join(str(counts[s]) for s in levels) + f" | {result} |")
+        if findings:
+            rank = {s: i for i, s in enumerate(levels)}
+            findings.sort(key=lambda f: (rank.get(f["severity"], 9), -f.get("confidence", 0)))
+            md += ["", "| Severity | Rule | Title | Trace | Session | Confidence |", "|---|---|---|---|---|---:|"]
+            for f in findings[:50]:
+                md.append(
+                    f"| {f['severity'].upper()} | {f['rule_id']} | {f['title']} | `{f['trace']}` "
+                    f"| `{f['session_id']}` | {f.get('confidence', 0):.2f} |"
+                )
+            if len(findings) > 50:
+                md.append(f"\n{len(findings) - 50} more in `{out_dir}`.")
+        md += ["", f"Reports: `{out_dir}`", ""]
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fh:
+            fh.write("\n".join(md) + "\n")
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+            fh.write(f"exit-code={exit_code}\nfindings={len(findings)}\nsarif-file={sarif_file}\n")
+        EOF
+        rm -f "$runs"
+        code=$(sed -n 's/^exit-code=//p' "$GITHUB_OUTPUT" | tail -n 1)
+        if [ "$code" = "2" ]; then exit 2; fi
+        exit 0
+
+    - name: Upload SARIF to code scanning
+      if: ${{ always() && inputs.upload == 'true' && steps.analyze.outputs.sarif-file != '' }}
+      uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+      with:
+        sarif_file: ${{ steps.analyze.outputs.sarif-file }}
+        category: taintline
+
+    - name: Fail on findings
+      if: ${{ steps.analyze.outputs.exit-code == '1' }}
+      shell: bash
+      env:
+        FAIL_ON: ${{ inputs.fail-on }}
+        OUTPUT_DIR: ${{ inputs.output-dir }}
+      run: |
+        echo "::error::taintline found agent trace findings at or above '$FAIL_ON'. See the job summary or $OUTPUT_DIR."
+        exit 1
