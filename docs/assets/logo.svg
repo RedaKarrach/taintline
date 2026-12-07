@@ -1,9 +1,88 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="256" height="256" role="img" aria-label="taintline logo: a trace whose last steps are tainted">
-<rect x="0.5" y="0.5" width="127" height="127" rx="28" fill="#120c10" stroke="#2b1d24"/>
-<path d="M28,88 L50,60 L72,78" fill="none" stroke="#f1e7d6" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
-<path d="M72,78 L100,42" fill="none" stroke="#d8bb8b" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
-<circle cx="28" cy="88" r="9" fill="#120c10" stroke="#f1e7d6" stroke-width="7"/>
-<circle cx="50" cy="60" r="9" fill="#120c10" stroke="#f1e7d6" stroke-width="7"/>
-<circle cx="72" cy="78" r="10" fill="#d8bb8b"/>
-<circle cx="100" cy="42" r="9" fill="#120c10" stroke="#d8bb8b" stroke-width="7"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="taintline logo: a knocked-out AI agent hanging from an attacker's puppet strings">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="38%" r="75%">
+      <stop offset="0" stop-color="#14224a"/>
+      <stop offset="1" stop-color="#050813"/>
+    </radialGradient>
+    <linearGradient id="shell" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1b2d5c"/>
+      <stop offset="1" stop-color="#0a1330"/>
+    </linearGradient>
+    <linearGradient id="screen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#071022"/>
+      <stop offset="1" stop-color="#02050c"/>
+    </linearGradient>
+    <linearGradient id="taint" gradientUnits="userSpaceOnUse" x1="84" y1="0" x2="428" y2="0">
+      <stop offset="0" stop-color="#4cc9f0"/>
+      <stop offset=".52" stop-color="#4cc9f0"/>
+      <stop offset=".6" stop-color="#ff3355"/>
+      <stop offset="1" stop-color="#ff3355"/>
+    </linearGradient>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="7" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="soft" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="3" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <clipPath id="slice"><rect x="0" y="322" width="512" height="14"/></clipPath>
+  </defs>
+
+  <rect x="6" y="6" width="500" height="500" rx="112" fill="url(#bg)" stroke="#1f2f57" stroke-width="2"/>
+
+  <!-- the attacker's control bar and strings -->
+  <g stroke="#ff3355" stroke-linecap="round" fill="none">
+    <path d="M190,70 L146,238" stroke-width="3" opacity=".9"/>
+    <path d="M322,70 L366,238" stroke-width="3" opacity=".9"/>
+    <path d="M256,92 L278,128" stroke-width="3" opacity=".9"/>
+  </g>
+  <g filter="url(#soft)">
+    <rect x="172" y="60" width="168" height="16" rx="8" fill="#ff3355"/>
+    <rect x="248" y="40" width="16" height="58" rx="8" fill="#ff3355"/>
+    <circle cx="190" cy="68" r="7" fill="#ffd1d9"/>
+    <circle cx="322" cy="68" r="7" fill="#ffd1d9"/>
+  </g>
+
+  <!-- bent, cracked antenna -->
+  <path d="M256,176 V150 L270,140 L264,132 L280,124" fill="none" stroke="#4cc9f0" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="284" cy="122" r="13" fill="#0a1330" stroke="#4cc9f0" stroke-width="8"/>
+
+  <!-- head -->
+  <g id="head">
+    <rect x="118" y="232" width="24" height="70" rx="10" fill="#0a1330" stroke="#4cc9f0" stroke-width="8"/>
+    <rect x="370" y="232" width="24" height="70" rx="10" fill="#0a1330" stroke="#4cc9f0" stroke-width="8"/>
+    <rect x="140" y="172" width="232" height="196" rx="56" fill="url(#shell)" stroke="#4cc9f0" stroke-width="12"/>
+    <path d="M176,190 H300" stroke="#9fe6ff" stroke-width="5" stroke-linecap="round" opacity=".35"/>
+    <rect x="170" y="206" width="172" height="128" rx="30" fill="url(#screen)" stroke="#203a73" stroke-width="3"/>
+  </g>
+
+  <!-- dead eyes and flatline mouth -->
+  <g stroke="#ff3355" stroke-width="13" stroke-linecap="round" filter="url(#glow)">
+    <path d="M198,240 L228,270 M228,240 L198,270"/>
+    <path d="M284,240 L314,270 M314,240 L284,270"/>
+  </g>
+  <path d="M214,304 H244 L252,296 L260,312 L268,304 H298" fill="none" stroke="#4cc9f0" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" opacity=".9"/>
+
+  <!-- glitch: a slice of the head torn sideways -->
+  <g clip-path="url(#slice)" opacity=".85">
+    <use href="#head" transform="translate(16,0)"/>
+  </g>
+  <rect x="394" y="326" width="24" height="6" fill="#ff3355"/>
+  <rect x="100" y="210" width="22" height="5" fill="#4cc9f0"/>
+
+  <!-- taint leaking out and down to the trace -->
+  <path d="M300,368 C300,384 306,392 306,410" stroke="#ff3355" stroke-width="9" stroke-linecap="round" fill="none"/>
+  <path d="M306,404 c-7,10 -7,16 0,18 c7,-2 7,-8 0,-18 z" fill="#ff3355"/>
+
+  <!-- the trace: clean steps, then tainted ones -->
+  <path d="M84,440 H428" stroke="url(#taint)" stroke-width="7" stroke-linecap="round"/>
+  <g filter="url(#soft)">
+    <circle cx="100" cy="440" r="11" fill="#050813" stroke="#4cc9f0" stroke-width="6"/>
+    <circle cx="176" cy="440" r="11" fill="#050813" stroke="#4cc9f0" stroke-width="6"/>
+    <circle cx="246" cy="440" r="11" fill="#050813" stroke="#4cc9f0" stroke-width="6"/>
+    <circle cx="306" cy="440" r="15" fill="#ff3355"/>
+    <circle cx="364" cy="440" r="11" fill="#ff3355"/>
+    <circle cx="414" cy="440" r="11" fill="#ff3355"/>
+  </g>
 </svg>

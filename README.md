@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/assets/logo-wordmark.svg" width="860" alt="taintline"></p>
+<p align="center"><img src="docs/assets/logo-wordmark.png" width="860" alt="taintline: incident response for a hijacked AI agent"></p>
 
 What happens when your AI agent reads a web page that is lying to it?
 
@@ -76,7 +76,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       # ... the step that runs your agent and writes traces/*.jsonl ...
-      - uses: RedaKarrach/taintline@v0.3.0
+      - uses: RedaKarrach/taintline@v0.3.1
         with:
           path: traces/
           fail-on: high

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "taintline"
-version = "0.3.0"
+version = "0.3.1"
 description = "Forensic taint tracking, attack-graph reconstruction and detection engine for AI agent tool-use traces."
 readme = "README.md"
 license = { text = "MIT" }

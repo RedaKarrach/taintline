@@ -3,8 +3,8 @@ description: >-
   Fail CI when an AI agent trace shows prompt injection steering a tool call or a secret leaving. Reads logs only.
 author: Reda Karrach
 branding:
-  icon: git-commit
-  color: blue
+  icon: cpu
+  color: red
 
 inputs:
   path:
